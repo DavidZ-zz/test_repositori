@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Retro Space Shooter HD</title>
+    <style>
+        body {
+            margin: 0;
+            background-color: #020208;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            color: white;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            overflow: hidden;
+        }
+        #gameContainer {
+            position: relative;
+        }
+        canvas {
+            border: 2px solid rgba(0, 221, 255, 0.5);
+            box-shadow: 0 0 30px rgba(0, 221, 255, 0.2);
+            background: linear-gradient(to bottom, #020208, #050515);
+        }
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            font-size: 24px;
+            font-weight: 800;
+            letter-spacing: 2px;
+            color: #00ddff;
+            text-shadow: 0 0 10px rgba(0, 221, 255, 0.6);
+            pointer-events: none;
+        }
+        #gameOverScreen {
+            display: none;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 900px;
+            height: 650px;
+            background: rgba(2, 2, 8, 0.9);
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            backdrop-filter: blur(5px);
+        }
+        #gameOverScreen h1 {
+            color: #ff2a6d;
+            font-size: 60px;
+            margin: 0 0 10px 0;
+            letter-spacing: 5px;
+            text-shadow: 0 0 20px #ff2a6d;
+        }
+        #gameOverScreen p {
+            font-size: 22px;
+            color: #05d9e8;
+            margin: 0;
+        }
+        #gameOverScreen button {
+            background: transparent;
+            border: 2px solid #01012b;
+            border-image: linear-gradient(to right, #00ddff, #ff2a6d) 1;
+            color: white;
+            padding: 12px 35px;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 30px;
+            letter-spacing: 2px;
+            transition: 0.3s ease;
+        }
+        #gameOverScreen button:hover {
+            letter-spacing: 4px;
+            background: rgba(0, 221, 255, 0.1);
+            box-shadow: 0 0 20px rgba(0, 221, 255, 0.4);
+        }
+    </style>
+</head>
+<body>
+
+<div id="gameContainer">
+    <div id="ui">SCORE: <span id="scoreVal">0</span></div>
+    <canvas id="gameCanvas" width="900" height="650"></canvas>
+    
+    <div id="gameOverScreen">
+        <h1>GAME OVER</h1>
+        <p>FINAL SCORE: <span id="finalScore">0</span></p>
+        <button onclick="resetGame()">LAUNCH AGAIN</button>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const scoreVal = document.getElementById("scoreVal");
+    const gameOverScreen = document.getElementById("gameOverScreen");
+    const finalScore = document.getElementById("finalScore");
+
+    let score = 0;
+    let gameOver = false;
+    let keys = {};
+
+    // 1. HD Object: Player
+    const player = {
+        x: canvas.width / 2 - 25,
+        y: canvas.height - 80,
+        w: 50,
+        h: 50,
+        speed: 8,
+        cooldown: 0
+    };
+
+    let bullets = [];
+    let enemies = [];
+    let particles = [];
+    let stars = [];
+    let enemySpawnTimer = 0;
+
+    // Inisialisasi Bintang Parallax (HD Background)
+    function initStars() {
+        stars = [];
+        for (let i = 0; i < 150; i++) {
+            stars.push({
+                x: Math.random() * canvas.width,
+                y: Math.random() * canvas.height,
+                size: Math.random() * 2,
+                speed: Math.random() * 1.5 + 0.5
+            });
+        }
+    }
+
+    // Efek Ledakan Partikel HD
+    function createExplosion(x, y, color) {
+        for (let i = 0; i < 20; i++) {
+            particles.push({
+                x: x,
+                y: y,
+                vx: (Math.random() - 0.5) * 6,
+                vy: (Math.random() - 0.5) * 6,
+                alpha: 1,
+                size: Math.random() * 3 + 1,
+                color: color
+            });
+        }
+    }
+
+    // Controls
+    window.addEventListener("keydown", e => keys[e.code] = true);
+    window.addEventListener("keyup", e => keys[e.code] = false);
+
+    function spawnEnemy() {
+        enemySpawnTimer++;
+        if (enemySpawnTimer >= 20) { 
+            const size = 30 + Math.random() * 30;
+            enemies.push({
+                x: Math.random() * (canvas.width - size),
+                y: -size,
+                w: size,
+                h: size,
+                speed: 2 + Math.random() * 4,
+                hp: Math.ceil(size / 20) // Musuh besar darahnya lebih tebal
+            });
+            enemySpawnTimer = 0;
+        }
+    }
+
+    function update() {
+        if (gameOver) return;
+
+        // Gerakan Bintang (Background)
+        stars.forEach(star => {
+            star.y += star.speed;
+            if (star.y > canvas.height) {
+                star.y = 0;
+                star.x = Math.random() * canvas.width;
+            }
+        });
+
+        // Gerakan Player
+        if (keys["ArrowLeft"] && player.x > 0) player.x -= player.speed;
+        if (keys["ArrowRight"] && player.x < canvas.width - player.w) player.x += player.speed;
+
+        // Sistem Tembak Otomatis yang Halus (Tahan Spasi)
+        if (player.cooldown > 0) player.cooldown--;
+        if (keys["Space"] && player.cooldown === 0) {
+            bullets.push({ x: player.x + player.w / 2 - 3, y: player.y, w: 6, h: 18, speed: 14 });
+            player.cooldown = 8; // Mengatur jeda antar peluru
+        }
+
+        // Update Peluru
+        bullets.forEach((bullet, bIndex) => {
+            bullet.y -= bullet.speed;
+            if (bullet.y < 0) bullets.splice(bIndex, 1);
+        });
+
+        // Update Partikel Ledakan
+        particles.forEach((p, pIndex) => {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.alpha -= 0.02;
+            if (p.alpha <= 0) particles.splice(pIndex, 1);
+        });
+
+        // Update Musuh
+        spawnEnemy();
+        enemies.forEach((enemy, eIndex) => {
+            enemy.y += enemy.speed;
+
+            if (enemy.y > canvas.height) {
+                enemies.splice(eIndex, 1);
+                score = Math.max(0, score - 5);
+                scoreVal.innerText = score;
+            }
+
+            // Tabrakan Musuh vs Player
+            if (enemy.x < player.x + player.w && enemy.x + enemy.w > player.x &&
+                enemy.y < player.y + player.h && enemy.y + enemy.h > player.y) {
+                createExplosion(player.x + player.w/2, player.y + player.h/2, '#00ddff');
+                createExplosion(enemy.x + enemy.w/2, enemy.y + enemy.h/2, '#ff2a6d');
+                endGame();
+            }
+
+            // Tabrakan Peluru vs Musuh
+            bullets.forEach((bullet, bIndex) => {
+                if (bullet.x < enemy.x + enemy.w && bullet.x + bullet.w > enemy.x &&
+                    bullet.y < enemy.y + enemy.h && bullet.y + bullet.h > enemy.y) {
+                    
+                    bullets.splice(bIndex, 1);
+                    enemy.hp--;
+
+                    if (enemy.hp <= 0) {
+                        createExplosion(enemy.x + enemy.w / 2, enemy.y + enemy.h / 2, '#ff2a6d');
+                        enemies.splice(eIndex, 1);
+                        score += 10;
+                        scoreVal.innerText = score;
+                    } else {
+                        // Efek cipratan kecil saat musuh tertembak tapi belum mati
+                        createExplosion(bullet.x, bullet.y, '#ffffff');
+                    }
+                }
+            });
+        });
+    }
+
+    function draw() {
+        // Clear screen
+        ctx.fillStyle = "#020208";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // 1. Gambar Bintang (Parallax)
+        ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
+        stars.forEach(star => {
+            ctx.fillRect(star.x, star.y, star.size, star.size);
+        });
+
+        if (gameOver) return;
+
+        // 2. Gambar Player (Pesawat HD Poligon Bergradasi)
+        ctx.save();
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = "#00ddff";
+        let playerGrad = ctx.createLinearGradient(player.x, player.y, player.x, player.y + player.h);
+        playerGrad.addColorStop(0, "#00ddff");
+        playerGrad.addColorStop(1, "#0066ff");
+        ctx.fillStyle = playerGrad;
+        
+        ctx.beginPath();
+        ctx.moveTo(player.x + player.w / 2, player.y); // Hidung pesawat
+        ctx.lineTo(player.x, player.y + player.h - 10); // Sayap kiri
+        ctx.lineTo(player.x + 15, player.y + player.h - 5);
+        ctx.lineTo(player.x + player.w - 15, player.y + player.h - 5);
+        ctx.lineTo(player.x + player.w, player.y + player.h - 10); // Sayap kanan
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // 3. Gambar Peluru (Glow Laser)
+        ctx.save();
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = "#05d9e8";
+        ctx.fillStyle = "#05d9e8";
+        bullets.forEach(bullet => {
+            ctx.fillRect(bullet.x, bullet.y, bullet.w, bullet.h);
+        });
+        ctx.restore();
+
+        // 4. Gambar Musuh (Meteor Alien)
+        enemies.forEach(enemy => {
+            ctx.save();
+            ctx.shadowBlur = 12;
+            ctx.shadowColor = "#ff2a6d";
+            
+            let enemyGrad = ctx.createLinearGradient(enemy.x, enemy.y, enemy.x, enemy.y + enemy.h);
+            enemyGrad.addColorStop(0, "#ff2a6d");
+            enemyGrad.addColorStop(1, "#9a0026");
+            ctx.fillStyle = enemyGrad;
+
+            // Bentuk Octagon untuk musuh agar terlihat kokoh
+            ctx.beginPath();
+            let r = enemy.w / 2;
+            let cx = enemy.x + r;
+            let cy = enemy.y + r;
+            for (let i = 0; i < 8; i++) {
+                let angle = (i * Math.PI) / 4;
+                ctx.lineTo(cx + r * Math.cos(angle), cy + r * Math.sin(angle));
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+        });
+
+        // 5. Gambar Partikel Ledakan
+        particles.forEach(p => {
+            ctx.save();
+            ctx.globalAlpha = p.alpha;
+            ctx.fillStyle = p.color;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        });
+    }
+
+    function gameLoop() {
+        update();
+        draw();
+        requestAnimationFrame(gameLoop);
+    }
+
+    function endGame() {
+        gameOver = true;
+        finalScore.innerText = score;
+        gameOverScreen.style.display = "flex";
+    }
+
+    function resetGame() {
+        score = 0;
+        scoreVal.innerText = score;
+        bullets = [];
+        enemies = [];
+        particles = [];
+        player.x = canvas.width / 2 - 25;
+        gameOver = false;
+        gameOverScreen.style.display = "none";
+        initStars();
+    }
+
+    // Jalankan Game
+    initStars();
+    gameLoop();
+</script>
+
+</body>
+</html>
